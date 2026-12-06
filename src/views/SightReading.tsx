@@ -3,7 +3,9 @@ import { PianoKeyboard, type KeyMark } from '../components/PianoKeyboard';
 import { Segmented } from '../components/Segmented';
 import { Staff, type StaffNote } from '../components/Staff';
 import { useT } from '../i18n';
+import type { Click } from '../lib/click';
 import { bus } from '../lib/input/bus';
+import { beatClicks, countIn as countInClicks } from '../lib/metronome';
 import type { Clef } from '../lib/music';
 import { midiName } from '../lib/music';
 import { settings } from '../lib/settings';
@@ -14,6 +16,8 @@ import { useStore } from '../lib/store';
 import * as synth from '../lib/synth';
 
 const CONFIG_KEY = 'doremifaaa.sight.config';
+const BEATS_PER_MEASURE = 4;
+const CLICK_LOOKAHEAD_MS = 200;
 const COLORS = { current: '#3c5bd6', ok: '#1f8a4c', late: '#c27a00', miss: '#c2372f' };
 
 type NoteState = keyof typeof COLORS;
@@ -42,7 +46,7 @@ export function SightReading() {
   const [countIn, setCountIn] = useState(0);
   const width = useWidth();
   const raf = useRef(0);
-  const tempo = useRef({ t0: 0, judged: new Set<number>(), scheduled: -1 });
+  const tempo = useRef({ t0: 0, judged: new Set<number>(), clicks: [] as Click[], next: 0 });
   const state = useRef({ phase, index, fragment, cfg, states });
   state.current = { phase, index, fragment, cfg, states };
 
@@ -79,12 +83,11 @@ export function SightReading() {
     const beatMs = 60000 / s.cfg.bpm;
     const now = performance.now();
     const beat = (now - tempo.current.t0) / beatMs;
-    const total = s.fragment.measures * 4;
-    const nextBeat = Math.floor(beat) + 1;
-    if (nextBeat > tempo.current.scheduled && nextBeat < total) {
-      tempo.current.scheduled = nextBeat;
-      const ctx = synth.audioContext();
-      synth.click(((nextBeat % 4) + 4) % 4 === 0, ctx.currentTime + Math.max(0, (tempo.current.t0 + nextBeat * beatMs - now) / 1000));
+    const total = s.fragment.measures * BEATS_PER_MEASURE;
+    const tp = tempo.current;
+    while (tp.next < tp.clicks.length && tp.t0 + tp.clicks[tp.next].at * 1000 <= now + CLICK_LOOKAHEAD_MS) {
+      const click = tp.clicks[tp.next++];
+      synth.click(click.accent, synth.audioContext().currentTime + Math.max(0, (tp.t0 + click.at * 1000 - now) / 1000));
     }
     if (beat < 0) {
       setCountIn(Math.ceil(-beat));
@@ -116,9 +119,14 @@ export function SightReading() {
       return;
     }
     const beatMs = 60000 / state.current.cfg.bpm;
-    tempo.current = { t0: performance.now() + 4 * beatMs + 150, judged: new Set(), scheduled: -5 };
+    const secondsPerBeat = beatMs / 1000;
+    const clicks = [
+      ...countInClicks(BEATS_PER_MEASURE, secondsPerBeat, -BEATS_PER_MEASURE * secondsPerBeat),
+      ...beatClicks(state.current.fragment.measures * BEATS_PER_MEASURE, BEATS_PER_MEASURE, secondsPerBeat)
+    ];
+    tempo.current = { t0: performance.now() + BEATS_PER_MEASURE * beatMs + 150, judged: new Set(), clicks, next: 0 };
     setPhase('countin');
-    setCountIn(4);
+    setCountIn(BEATS_PER_MEASURE);
     raf.current = window.setTimeout(loop, 15);
   };
 
@@ -276,11 +284,7 @@ export function SightReading() {
           </label>
           <label>
             <span>{t('sight.measures')}</span>
-            <Segmented<number>
-              value={cfg.measures}
-              onChange={(measures) => update({ measures })}
-              options={[2, 4, 8].map((n) => ({ value: n, label: String(n) }))}
-            />
+            <Segmented<number> value={cfg.measures} onChange={(measures) => update({ measures })} options={[2, 4, 8].map((n) => ({ value: n, label: String(n) }))} />
           </label>
           <label>
             <span>{t('sight.mode')}</span>

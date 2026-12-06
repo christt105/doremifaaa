@@ -1,5 +1,6 @@
 import type { Cursor, OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import type { Step, StepNote } from './follower';
+import type { MeasureMeter } from './meter';
 
 export type Osmd = OpenSheetMusicDisplay;
 
@@ -47,6 +48,15 @@ export function extractSteps(cursor: Cursor): Step[] {
   }
   cursor.reset();
   return steps;
+}
+
+export function extractMeters(osmd: Osmd): MeasureMeter[] {
+  return osmd.Sheet.SourceMeasures.map((m) => {
+    const sig = m.ActiveTimeSignature;
+    const beats = sig && sig.Numerator > 0 ? sig.Numerator : 4;
+    const denominator = sig && sig.Denominator > 0 ? sig.Denominator : 4;
+    return { start: m.AbsoluteTimestamp.RealValue, length: m.Duration.RealValue, beats, unit: 1 / denominator };
+  });
 }
 
 export function moveCursor(cursor: Cursor, from: number, to: number): void {

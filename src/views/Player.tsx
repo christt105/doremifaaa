@@ -5,7 +5,7 @@ import { Segmented } from '../components/Segmented';
 import { useT } from '../i18n';
 import { Follower, expectedNotes, type Hand } from '../lib/follower';
 import { bus } from '../lib/input/bus';
-import { colorUnderCursor, createOsmd, extractSteps, moveCursor, type Osmd } from '../lib/osmd';
+import { colorUnderCursor, createOsmd, extractMeters, extractSteps, moveCursor, type Osmd } from '../lib/osmd';
 import { settings } from '../lib/settings';
 import { loadScore } from '../lib/sources';
 import { logSession } from '../lib/srs';
@@ -14,6 +14,7 @@ import { useStore } from '../lib/store';
 import * as synth from '../lib/synth';
 import { href, type ViewProps } from '../router';
 import { ScorePlayback, segment } from '../lib/playback';
+import type { MeasureMeter } from '../lib/meter';
 import { measureAtPoint, measureBoxes, toOsmdUnits } from '../lib/measurehit';
 import { TapDetector } from '../lib/tap';
 import { issueMeasures } from '../components/QualityBadge';
@@ -27,6 +28,14 @@ interface Prefs {
   hint: boolean;
   keys: boolean;
   speed: number;
+  countIn: boolean;
+  metronome: boolean;
+}
+
+interface PlayOptions {
+  speed?: number;
+  countIn?: boolean;
+  metronome?: boolean;
 }
 
 function formatTime(ms: number): string {
@@ -39,7 +48,7 @@ export function Player({ route }: ViewProps) {
   useWakeLock();
   const { feedbackSounds } = useStore(settings);
   const [source, id] = route.params;
-  const [prefs, setPrefs] = useState<Prefs>({ hand: 'both', zoom: 1, hint: false, keys: true, speed: 1, ...load<Partial<Prefs>>(PREFS, {}) });
+  const [prefs, setPrefs] = useState<Prefs>({ hand: 'both', zoom: 1, hint: false, keys: true, speed: 1, countIn: false, metronome: false, ...load<Partial<Prefs>>(PREFS, {}) });
   const [title, setTitle] = useState('');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -71,6 +80,7 @@ export function Player({ route }: ViewProps) {
   const startedAt = useRef(0);
   const finishedIn = useRef(0);
   const totalMeasures = useRef(1);
+  const meters = useRef<MeasureMeter[]>([]);
   const playback = useRef<ScorePlayback | null>(null);
   const rerender = () => setTick((n) => n + 1);
 
@@ -116,6 +126,7 @@ export function Player({ route }: ViewProps) {
         o.cursor.show();
         osmd.current = o;
         const steps = extractSteps(o.cursor);
+        meters.current = extractMeters(o);
         totalMeasures.current = Math.max(1, ...steps.map((s) => s.measure + 1));
         setLoopInput({ from: 1, to: Math.min(4, totalMeasures.current) });
         follower.current = new Follower(steps, prefs.hand);
@@ -250,7 +261,7 @@ export function Player({ route }: ViewProps) {
     rerender();
   };
 
-  const startPlayback = (speed = prefs.speed) => {
+  const startPlayback = ({ speed = prefs.speed, countIn = prefs.countIn, metronome = prefs.metronome }: PlayOptions = {}) => {
     if (!f) return;
     if (f.done) restart();
     const { from, to } = f.bounds();
@@ -268,7 +279,8 @@ export function Player({ route }: ViewProps) {
         syncCursor(follower.current?.index ?? 0);
       }
     });
-    playback.current.play(segment(f.steps, start, to, hand, speed), f.loop ? () => segment(f.steps, from, to, hand, speed) : null);
+    const options = { meters: meters.current, metronome };
+    playback.current.play(segment(f.steps, start, to, hand, speed, { ...options, countIn }), f.loop ? () => segment(f.steps, from, to, hand, speed, options) : null);
     setPlaying(playback.current.playing);
   };
 
@@ -278,7 +290,14 @@ export function Player({ route }: ViewProps) {
     updatePrefs({ speed });
     if (!playing) return;
     pausePlayback();
-    startPlayback(speed);
+    startPlayback({ speed, countIn: false });
+  };
+
+  const changeMetronome = (metronome: boolean) => {
+    updatePrefs({ metronome });
+    if (!playing) return;
+    pausePlayback();
+    startPlayback({ metronome, countIn: false });
   };
 
   const restart = () => {
@@ -312,7 +331,7 @@ export function Player({ route }: ViewProps) {
     if (hadLoop && !f.loop) setLoop(null);
     redrawFrom(index);
     setLastWrong(null);
-    if (wasPlaying) startPlayback();
+    if (wasPlaying) startPlayback({ countIn: false });
     rerender();
   };
 
@@ -452,6 +471,14 @@ export function Player({ route }: ViewProps) {
           <label class="row small">
             <input type="checkbox" checked={prefs.hint} onChange={(e) => updatePrefs({ hint: e.currentTarget.checked })} />
             {t('player.hint')}
+          </label>
+          <label class="row small">
+            <input type="checkbox" checked={prefs.countIn} onChange={(e) => updatePrefs({ countIn: e.currentTarget.checked })} />
+            {t('player.countIn')}
+          </label>
+          <label class="row small">
+            <input type="checkbox" checked={prefs.metronome} onChange={(e) => changeMetronome(e.currentTarget.checked)} />
+            {t('player.metronome')}
           </label>
           <div class="row small wrap">
             <span>{t('player.loop')}:</span>

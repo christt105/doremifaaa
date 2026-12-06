@@ -1,4 +1,7 @@
+import type { Click } from './click';
 import type { Hand, Step } from './follower';
+import type { MeasureMeter } from './meter';
+import { countIn, scoreBeats } from './metronome';
 import * as synth from './synth';
 
 export interface Cue {
@@ -9,7 +12,16 @@ export interface Cue {
 
 export interface Segment {
   cues: Cue[];
+  clicks: Click[];
   end: number;
+}
+
+export interface SegmentOptions {
+  meters?: MeasureMeter[];
+  metronome?: boolean;
+  countIn?: boolean;
+  /** When false the cues carry no notes, so only the cursor timeline and the clicks remain. */
+  notes?: boolean;
 }
 
 const WHOLE_NOTE_BEATS = 4;
@@ -18,7 +30,19 @@ function secondsPerWhole(bpm: number, speed: number): number {
   return (WHOLE_NOTE_BEATS * 60) / (Math.max(1, bpm) * speed);
 }
 
-export function segment(steps: Step[], from: number, to: number, hand: Hand, speed: number): Segment {
+/** Maps score time (whole notes) to seconds from the first step of the range, following the tempo of each step. */
+export function secondsAt(steps: Step[], from: number, to: number, speed: number, time: number): number {
+  let seconds = 0;
+  let i = from;
+  const last = Math.min(to, steps.length) - 1;
+  while (i < last && steps[i + 1].time <= time) {
+    seconds += (steps[i + 1].time - steps[i].time) * secondsPerWhole(steps[i].bpm, speed);
+    i++;
+  }
+  return seconds + (time - steps[i].time) * secondsPerWhole(steps[i].bpm, speed);
+}
+
+export function segment(steps: Step[], from: number, to: number, hand: Hand, speed: number, options: SegmentOptions = {}): Segment {
   const cues: Cue[] = [];
   let at = 0;
   let longest = 0;
@@ -30,13 +54,34 @@ export function segment(steps: Step[], from: number, to: number, hand: Hand, spe
       if (hand !== 'both' && n.hand !== 'any' && n.hand !== hand) continue;
       byMidi.set(n.midi, Math.max(byMidi.get(n.midi) ?? 0, n.length * perWhole));
     }
-    const notes = [...byMidi].map(([midi, duration]) => ({ midi, duration }));
+    const notes = options.notes === false ? [] : [...byMidi].map(([midi, duration]) => ({ midi, duration }));
     cues.push({ index: i, at, notes });
     longest = Math.max(longest, at + Math.max(0, ...notes.map((n) => n.duration)));
     const next = steps[i + 1];
     if (next) at += Math.max(0, next.time - step.time) * perWhole;
   }
-  return { cues, end: Math.max(at, longest) };
+  let end = Math.max(at, longest);
+  let clicks: Click[] = [];
+  const last = Math.min(to, steps.length) - 1;
+  const meters = options.meters;
+  if (meters && last >= from && (options.metronome || options.countIn)) {
+    const start = steps[from];
+    if (options.metronome) {
+      clicks = scoreBeats(meters, start.measure, steps[last].measure, start.time, Infinity)
+        .map((beat) => ({ at: secondsAt(steps, from, to, speed, beat.at), accent: beat.accent }))
+        .filter((click) => click.at < end - 1e-6);
+    }
+    const meter = meters[start.measure];
+    if (options.countIn && meter) {
+      const secondsPerBeat = meter.unit * secondsPerWhole(start.bpm, speed);
+      const lead = meter.beats * secondsPerBeat;
+      for (const cue of cues) cue.at += lead;
+      for (const click of clicks) click.at += lead;
+      clicks = [...countIn(meter.beats, secondsPerBeat), ...clicks];
+      end += lead;
+    }
+  }
+  return { cues, clicks, end };
 }
 
 export function sounding(cues: Cue[], elapsed: number): number[] {
@@ -61,6 +106,7 @@ interface Queued {
   segment: Segment;
   start: number;
   scheduled: number;
+  clicked: number;
 }
 
 export class ScorePlayback {
@@ -79,7 +125,7 @@ export class ScorePlayback {
     if (first.cues.length === 0 || first.end <= 0) return;
     this.playing = true;
     this.again = again;
-    this.queue = [{ segment: first, start: synth.audioContext().currentTime + LEAD_IN, scheduled: 0 }];
+    this.queue = [{ segment: first, start: synth.audioContext().currentTime + LEAD_IN, scheduled: 0, clicked: 0 }];
     this.lastIndex = -1;
     this.lastKey = '';
     this.tick();
@@ -106,10 +152,15 @@ export class ScorePlayback {
         const cue = cues[item.scheduled++];
         for (const n of cue.notes) synth.schedule(n.midi, item.start + cue.at, n.duration);
       }
+      const clicks = item.segment.clicks;
+      while (item.clicked < clicks.length && item.start + clicks[item.clicked].at <= horizon) {
+        const click = clicks[item.clicked++];
+        synth.click(click.accent, item.start + click.at);
+      }
       const last = q === this.queue.length - 1;
       if (last && this.again && item.scheduled === cues.length && item.start + item.segment.end <= horizon) {
         const next = this.again();
-        if (next.end > 0) this.queue.push({ segment: next, start: item.start + item.segment.end, scheduled: 0 });
+        if (next.end > 0) this.queue.push({ segment: next, start: item.start + item.segment.end, scheduled: 0, clicked: 0 });
         else this.again = null;
       }
     }

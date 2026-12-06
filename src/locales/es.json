@@ -279,6 +279,8 @@
   "player.loopOff": "Quitar repetición",
   "player.restart": "Volver al principio",
   "player.hint": "Mostrar en el teclado las notas que tocan",
+  "player.countIn": "Un compás de claqueta antes de empezar",
+  "player.metronome": "Metrónomo al reproducir",
   "player.measure": "Compás {n} de {total}",
   "player.wrongs.one": "{n} fallo",
   "player.wrongs.other": "{n} fallos",
