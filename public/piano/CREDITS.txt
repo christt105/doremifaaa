@@ -1,0 +1,7 @@
+Piano samples: Salamander Grand Piano V3 by Alexander Holm
+https://github.com/sfzinstruments/SalamanderGrandPiano
+Licensed under Creative Commons Attribution 3.0 (CC BY 3.0): https://creativecommons.org/licenses/by/3.0/
+
+Changes: 30 notes of velocity layer 8 (A0 to C8, one every 3 semitones), leading silence trimmed, cut to 6 seconds
+with a fade-out, downmixed to mono and gained back to the level of the stereo original, encoded as 44.1 kHz MP3 at 48 kbps.
+See scripts/encode-piano.mjs in the doremifaaa repository.
