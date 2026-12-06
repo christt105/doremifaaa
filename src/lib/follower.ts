@@ -100,6 +100,19 @@ export class Follower {
     return this.index;
   }
 
+  /**
+   * Moves to the first playable step of a measure, or the next playable step after it.
+   * A loop that does not contain the measure is dropped. Returns -1 and changes nothing when no step is playable from there.
+   */
+  seekMeasure(measure: number): number {
+    const first = this.steps.findIndex((s) => s.measure >= measure);
+    if (first < 0) return -1;
+    const index = this.firstPlayable(first);
+    if (index >= this.steps.length) return -1;
+    if (this.loop && (measure < this.loop.from || measure > this.loop.to)) this.loop = null;
+    return this.seek(index);
+  }
+
   noteOn(midi: number, now = performance.now()): FollowEvent {
     if (this.done || this.index >= this.steps.length) return { kind: 'ignored' };
     const expected = this.expected;

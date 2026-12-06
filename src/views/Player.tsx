@@ -14,6 +14,8 @@ import { useStore } from '../lib/store';
 import * as synth from '../lib/synth';
 import { href, type ViewProps } from '../router';
 import { ScorePlayback, segment } from '../lib/playback';
+import { measureAtPoint, measureBoxes, toOsmdUnits } from '../lib/measurehit';
+import { TapDetector } from '../lib/tap';
 import { issueMeasures } from '../components/QualityBadge';
 import { findServerPiece, type ServerPiece } from '../lib/library';
 
@@ -61,6 +63,8 @@ export function Player({ route }: ViewProps) {
   }, [source, id]);
   const issues = server ? issueMeasures(server) : [];
   const host = useRef<HTMLDivElement>(null);
+  const scoreBox = useRef<HTMLDivElement>(null);
+  const tapMeasure = useRef<(m: number) => void>(() => undefined);
   const osmd = useRef<Osmd | null>(null);
   const follower = useRef<Follower | null>(null);
   const cursorAt = useRef(0);
@@ -199,6 +203,32 @@ export function Player({ route }: ViewProps) {
   }, [status, focus, prefs.keys]);
 
   useEffect(() => {
+    const el = scoreBox.current;
+    if (status !== 'ready' || !el) return;
+    const tap = new TapDetector();
+    const onDown = (e: PointerEvent) => tap.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.isPrimary);
+    const onCancel = (e: PointerEvent) => tap.cancel(e.pointerId);
+    const onUp = (e: PointerEvent) => {
+      if (!tap.up(e.pointerId, e.clientX, e.clientY, e.timeStamp)) return;
+      if ((e.target as Element | null)?.closest('a, button')) return;
+      const o = osmd.current;
+      const svg = host.current?.querySelector('svg');
+      if (!o || !svg) return;
+      const p = toOsmdUnits(svg, o.zoom, e.clientX, e.clientY);
+      const measure = measureAtPoint(measureBoxes(o), p.x, p.y);
+      if (measure !== null) tapMeasure.current(measure);
+    };
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onCancel);
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onCancel);
+    };
+  }, [status]);
+
+  useEffect(() => {
     if (!flash) return;
     const timer = setTimeout(() => setFlash(null), 220);
     return () => clearTimeout(timer);
@@ -270,6 +300,28 @@ export function Player({ route }: ViewProps) {
     setLastWrong(null);
     redraw();
     rerender();
+  };
+
+  tapMeasure.current = (measure: number) => {
+    if (!f) return;
+    const wasPlaying = playing;
+    const hadLoop = f.loop;
+    const index = f.seekMeasure(measure);
+    if (index < 0) return;
+    if (wasPlaying) stopPlayback();
+    if (hadLoop && !f.loop) setLoop(null);
+    redrawFrom(index);
+    setLastWrong(null);
+    if (wasPlaying) startPlayback();
+    rerender();
+  };
+
+  const redrawFrom = (index: number) => {
+    const o = osmd.current;
+    if (!o) return;
+    if (index < cursorAt.current) return redraw();
+    o.cursor.show();
+    syncCursor(index);
   };
 
   const shownMeasure = (playing ? f?.steps[playIndex]?.measure : undefined) ?? f?.measure ?? 0;
@@ -450,7 +502,7 @@ export function Player({ route }: ViewProps) {
           )}
         </div>
       )}
-      <div class={`score paper ${flash ? `flash-${flash}` : ''}`} hidden={status === 'error'}>
+      <div ref={scoreBox} class={`score paper ${flash ? `flash-${flash}` : ''}`} hidden={status === 'error'}>
         <div ref={host} />
       </div>
       {prefs.keys && (

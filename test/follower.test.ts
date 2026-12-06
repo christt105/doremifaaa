@@ -88,3 +88,51 @@ describe('score follower', () => {
     ]);
   });
 });
+
+describe('seek to a measure', () => {
+  it('moves to the first playable step of the measure', () => {
+    const f = new Follower(steps);
+    expect(f.seekMeasure(1)).toBe(3);
+    expect(f.index).toBe(3);
+    expect(f.noteOn(67, 0).kind).toBe('partial');
+    expect(f.seekMeasure(2)).toBe(5);
+    expect(f.got.size).toBe(0);
+  });
+
+  it('respects the hand and skips measures with nothing for it', () => {
+    const f = new Follower(steps, 'right');
+    expect(f.seekMeasure(1)).toBe(3);
+    const g = new Follower([...steps.slice(0, 3), { notes: [L(40)], measure: 1, time: 1, bpm: 100 }, ...steps.slice(5)], 'right');
+    expect(g.seekMeasure(1)).toBe(4);
+    expect(g.measure).toBe(2);
+  });
+
+  it('does nothing when no step is playable from the measure', () => {
+    const f = new Follower(steps, 'left');
+    f.seekMeasure(1);
+    expect(f.seekMeasure(2)).toBe(-1);
+    expect(f.index).toBe(3);
+    expect(f.seekMeasure(9)).toBe(-1);
+  });
+
+  it('continues after the piece is done and keeps the error counts', () => {
+    const f = new Follower(steps);
+    f.noteOn(99, 0);
+    f.index = 5;
+    f.noteOn(60, 1000);
+    expect(f.done).toBe(true);
+    expect(f.seekMeasure(0)).toBe(0);
+    expect(f.done).toBe(false);
+    expect(f.wrongTotal).toBe(1);
+    expect(f.noteOn(64, 2000).kind).toBe('partial');
+  });
+
+  it('keeps a loop that contains the measure and drops one that does not', () => {
+    const f = new Follower(steps, 'both', { from: 0, to: 1 });
+    f.seekMeasure(1);
+    expect(f.loop).toEqual({ from: 0, to: 1 });
+    f.seekMeasure(2);
+    expect(f.loop).toBeNull();
+    expect(f.index).toBe(5);
+  });
+});
