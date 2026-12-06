@@ -119,6 +119,7 @@ export class ScorePlayback {
   private lastIndex = -1;
   private lastKey = '';
   private again: (() => Segment) | null = null;
+  private origin = 0;
 
   constructor(private readonly hooks: Hooks) {}
 
@@ -127,12 +128,18 @@ export class ScorePlayback {
     if (first.cues.length === 0 || first.end <= 0) return;
     this.playing = true;
     this.again = again;
-    this.queue = [{ segment: first, start: synth.audioContext().currentTime + LEAD_IN, scheduled: 0, clicked: 0 }];
+    this.origin = synth.audioContext().currentTime + LEAD_IN;
+    this.queue = [{ segment: first, start: this.origin, scheduled: 0, clicked: 0 }];
     this.lastIndex = -1;
     this.lastKey = '';
     this.tick();
     this.timer = window.setInterval(() => this.tick(), TICK_MS);
     this.frame = requestAnimationFrame(() => this.draw());
+  }
+
+  /** Seconds on the audio clock since the first segment of the current play started, across repeats. */
+  elapsed(): number {
+    return synth.audioContext().currentTime - this.origin;
   }
 
   stop(): number {
