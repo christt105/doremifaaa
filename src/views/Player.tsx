@@ -206,7 +206,7 @@ export function Player({ route }: ViewProps) {
     const el = scoreBox.current;
     if (status !== 'ready' || !el) return;
     const tap = new TapDetector();
-    const onDown = (e: PointerEvent) => tap.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.isPrimary);
+    const onDown = (e: PointerEvent) => e.button === 0 && tap.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.isPrimary);
     const onCancel = (e: PointerEvent) => tap.cancel(e.pointerId);
     const onUp = (e: PointerEvent) => {
       if (!tap.up(e.pointerId, e.clientX, e.clientY, e.timeStamp)) return;
