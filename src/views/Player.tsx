@@ -656,7 +656,7 @@ export function Player({ route }: ViewProps) {
       )}
       {shownResult && (
         <div class="card stack">
-          <div class="feedback ok">
+          <div class={`feedback ${shownResult.misses + shownResult.wrongs === 0 ? 'ok' : ''}`}>
             {t('player.tempoResult', { ok: shownResult.hits, total: shownResult.hits + shownResult.misses })} · {t('player.tempoWrong', { n: shownResult.wrongs })}
           </div>
           {shownResult.worst.length > 0 && (
