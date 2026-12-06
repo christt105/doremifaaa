@@ -1,13 +1,20 @@
+import { Sampler } from './sampler';
+
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 interface Voice {
   gain: GainNode;
-  oscs: OscillatorNode[];
+  sources: AudioScheduledSourceNode[];
   at: number;
+  length: number;
 }
+
+const SYNTH_LENGTH = 3.5;
+const SAMPLE_GAIN = 2;
 
 const voices = new Map<number, Voice>();
 const scheduled = new Set<Voice>();
+const sampler = new Sampler(import.meta.env.BASE_URL);
 
 function audio(): { ctx: AudioContext; master: GainNode } {
   if (!ctx || !master) {
@@ -18,6 +25,7 @@ function audio(): { ctx: AudioContext; master: GainNode } {
     master.connect(comp).connect(ctx.destination);
   }
   if (ctx.state === 'suspended') void ctx.resume();
+  void sampler.load(ctx);
   return { ctx, master };
 }
 
@@ -29,7 +37,26 @@ function freq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-function voice(midi: number, velocity: number, t: number, stopAt = t + 3.6): Voice {
+function voice(midi: number, velocity: number, t: number, stopAt = Infinity): Voice {
+  const hit = sampler.pick(midi);
+  return hit ? sampleVoice(hit.buffer, hit.rate, velocity, t, stopAt) : synthVoice(midi, velocity, t, Math.min(stopAt, t + SYNTH_LENGTH + 0.1));
+}
+
+function sampleVoice(buffer: AudioBuffer, rate: number, velocity: number, t: number, stopAt: number): Voice {
+  const { ctx, master } = audio();
+  const source = ctx.createBufferSource();
+  const gain = ctx.createGain();
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+  gain.gain.setValueAtTime(SAMPLE_GAIN * (0.3 + (velocity / 127) * 0.7), t);
+  source.connect(gain).connect(master);
+  source.start(t);
+  const length = buffer.duration / rate;
+  if (stopAt < t + length) source.stop(stopAt);
+  return { gain, sources: [source], at: t, length };
+}
+
+function synthVoice(midi: number, velocity: number, t: number, stopAt: number): Voice {
   const { ctx, master } = audio();
   const gain = ctx.createGain();
   const filter = ctx.createBiquadFilter();
@@ -40,8 +67,8 @@ function voice(midi: number, velocity: number, t: number, stopAt = t + 3.6): Voi
   gain.gain.setValueAtTime(0, t);
   gain.gain.linearRampToValueAtTime(peak, t + 0.006);
   gain.gain.exponentialRampToValueAtTime(peak * 0.35, t + 0.5);
-  gain.gain.exponentialRampToValueAtTime(0.0008, t + 3.5);
-  const oscs = [
+  gain.gain.exponentialRampToValueAtTime(0.0008, t + SYNTH_LENGTH);
+  const sources = [
     { type: 'triangle' as OscillatorType, mult: 1, level: 1 },
     { type: 'sine' as OscillatorType, mult: 2, level: 0.25 },
     { type: 'sine' as OscillatorType, mult: 0.5, level: 0.15 }
@@ -57,7 +84,7 @@ function voice(midi: number, velocity: number, t: number, stopAt = t + 3.6): Voi
     return osc;
   });
   filter.connect(gain).connect(master);
-  return { gain, oscs, at: t };
+  return { gain, sources, at: t, length: SYNTH_LENGTH };
 }
 
 export function noteOn(midi: number, velocity = 90): void {
@@ -68,15 +95,15 @@ export function noteOn(midi: number, velocity = 90): void {
 
 export function schedule(midi: number, at: number, duration: number, velocity = 80): void {
   const end = at + Math.max(0.05, duration);
-  const v = voice(midi, velocity, at, Math.min(at + 3.6, end + 0.4));
+  const v = voice(midi, velocity, at, end + 0.4);
   const g = v.gain.gain;
-  if (end < at + 3.5) {
+  if (end < at + v.length) {
     if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(end);
     else g.cancelScheduledValues(end);
     g.setTargetAtTime(0, end, 0.06);
   }
   scheduled.add(v);
-  v.oscs[0].onended = () => scheduled.delete(v);
+  v.sources[0].onended = () => scheduled.delete(v);
 }
 
 export function silence(): void {
@@ -117,7 +144,7 @@ export function noteOff(midi: number, release = 0.25): void {
   voice.gain.gain.cancelScheduledValues(t);
   voice.gain.gain.setValueAtTime(Math.max(voice.gain.gain.value, 0.0008), t);
   voice.gain.gain.exponentialRampToValueAtTime(0.0008, t + release);
-  voice.oscs.forEach((o) => o.stop(t + release + 0.05));
+  voice.sources.forEach((s) => s.stop(t + release + 0.05));
 }
 
 const pendingClicks = new Set<{ at: number; gain: GainNode }>();
