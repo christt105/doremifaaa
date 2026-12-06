@@ -502,6 +502,7 @@ export function Player({ route }: ViewProps) {
   const running = run.current !== null;
   const hinted = running && prefs.hint && f ? expectedNotes(f.steps[playIndex], f.hand) : [];
   if (running) {
+    heard.forEach((m) => marks.set(m, 'play'));
     hinted.forEach((m) => marks.set(m, 'hint'));
     tempoMarks.forEach((kind, m) => marks.set(m, kind));
   } else if (playing) heard.forEach((m) => marks.set(m, 'play'));
