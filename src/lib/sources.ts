@@ -60,7 +60,7 @@ export async function loadScore(source: string, id: string): Promise<LoadedScore
   if (source === 'sample') {
     const s = (await listSamples()).find((x) => x.id === id);
     if (!s) throw new Error('not-found');
-    return { title: s.title, content: scoreContent(await fetchBuffer(`./samples/${s.file}`)) };
+    return { title: s.title, content: scoreContent(await fetchBuffer(`${import.meta.env.BASE_URL}samples/${s.file}`)) };
   }
   if (source === 'local') {
     const p = await getLocal(id);
