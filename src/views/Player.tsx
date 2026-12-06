@@ -3,7 +3,8 @@ import { useWakeLock } from '../lib/wakelock';
 import { PianoKeyboard, type KeyMark } from '../components/PianoKeyboard';
 import { Segmented } from '../components/Segmented';
 import { useT } from '../i18n';
-import { Follower, expectedNotes, type Hand } from '../lib/follower';
+import { Follower, expectedNotes, hasHandNotes, otherHand, type Hand } from '../lib/follower';
+import { Accompanist, synthScheduler } from '../lib/accompanist';
 import { bus } from '../lib/input/bus';
 import { colorUnderCursor, createOsmd, extractMeters, extractSteps, moveCursor, type Osmd } from '../lib/osmd';
 import { settings } from '../lib/settings';
@@ -43,6 +44,7 @@ interface Prefs {
   countIn: boolean;
   metronome: boolean;
   mode: Mode;
+  accompany: boolean;
 }
 
 interface PlayOptions {
@@ -70,6 +72,7 @@ export function Player({ route }: ViewProps) {
     countIn: false,
     metronome: false,
     mode: 'wait',
+    accompany: false,
     ...load<Partial<Prefs>>(PREFS, {})
   });
   const [title, setTitle] = useState('');
@@ -169,6 +172,7 @@ export function Player({ route }: ViewProps) {
     return () => {
       cancelled = true;
       playback.current?.stop();
+      synth.silence();
       setPlaying(false);
       setHeard([]);
       osmd.current?.clear();
@@ -202,6 +206,7 @@ export function Player({ route }: ViewProps) {
         if (startedAt.current === 0) startedAt.current = performance.now();
         const ev = f.noteOn(e.midi);
         if (ev.kind === 'advance' || ev.kind === 'loop' || ev.kind === 'done') {
+          if (prefs.accompany) new Accompanist(f.steps, f.hand, prefs.speed, synthScheduler, meters.current).follow(ev, f.bounds());
           colorUnderCursor(o.cursor, OK_COLOR);
           setLastWrong(null);
           setFlash('ok');
@@ -218,7 +223,7 @@ export function Player({ route }: ViewProps) {
         }
         rerender();
       }),
-    [feedbackSounds]
+    [feedbackSounds, prefs.accompany, prefs.speed]
   );
 
   useEffect(() => {
@@ -297,6 +302,7 @@ export function Player({ route }: ViewProps) {
 
   const stopPlayback = () => {
     const index = playback.current?.stop() ?? -1;
+    synth.silence();
     run.current = null;
     setResult(null);
     setPlaying(false);
@@ -320,7 +326,7 @@ export function Player({ route }: ViewProps) {
   const tempoStep = (index: number) => {
     const r = run.current;
     const pb = playback.current;
-    if (!r || !pb) return;
+    if (!r || !pb || index === r.lastStep) return;
     const elapsed = pb.elapsed();
     r.judge.advance(elapsed);
     paintVerdict(r, r.lastStep, elapsed);
@@ -373,7 +379,17 @@ export function Player({ route }: ViewProps) {
     stopPlayback();
     const { from, to } = f.bounds();
     const start = f.loop ? from : Math.max(from, Math.min(f.index, to - 1));
-    const r = new TempoRun({ steps: f.steps, from: start, to, hand: f.hand, speed: prefs.speed, meters: meters.current, metronome: prefs.metronome, loop: !!f.loop });
+    const r = new TempoRun({
+      steps: f.steps,
+      from: start,
+      to,
+      hand: f.hand,
+      speed: prefs.speed,
+      meters: meters.current,
+      metronome: prefs.metronome,
+      loop: !!f.loop,
+      accompany: prefs.accompany
+    });
     playback.current ??= makePlayback();
     run.current = r;
     playback.current.play(r.first, r.again ? () => r.again as Segment : null);
@@ -425,6 +441,15 @@ export function Player({ route }: ViewProps) {
     startPlayback({ metronome, countIn: false });
   };
 
+  const changeAccompany = (accompany: boolean) => {
+    updatePrefs({ accompany });
+    if (run.current && playing) return pausePlayback();
+    if (!accompany) synth.silence();
+  };
+
+  const accompanied = otherHand(prefs.hand);
+  const canAccompany = !!f && accompanied !== null && hasHandNotes(f.steps, accompanied);
+
   const restart = () => {
     if (!f) return;
     stopPlayback();
@@ -453,6 +478,7 @@ export function Player({ route }: ViewProps) {
     const index = f.seekMeasure(measure);
     if (index < 0) return;
     if (playing) stopPlayback();
+    else synth.silence();
     if (hadLoop && !f.loop) setLoop(null);
     redrawFrom(index);
     setLastWrong(null);
@@ -582,6 +608,7 @@ export function Player({ route }: ViewProps) {
           value={prefs.hand}
           onChange={(hand) => {
             if (playing) pausePlayback();
+            synth.silence();
             updatePrefs({ hand });
             if (f) syncCursor(f.setHand(hand));
             rerender();
@@ -592,6 +619,12 @@ export function Player({ route }: ViewProps) {
             { value: 'left', label: t('player.left') }
           ]}
         />
+        {canAccompany && (
+          <label class="row small">
+            <input type="checkbox" checked={prefs.accompany} onChange={(e) => changeAccompany(e.currentTarget.checked)} />
+            {t('player.accompany')}
+          </label>
+        )}
         <Segmented<Mode>
           label={t('player.mode')}
           value={prefs.mode}

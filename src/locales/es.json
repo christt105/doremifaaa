@@ -273,6 +273,7 @@
   "player.both": "Las dos",
   "player.right": "Derecha",
   "player.left": "Izquierda",
+  "player.accompany": "La app toca la otra mano",
   "player.zoom": "Tamaño",
   "player.loop": "Repetir compases",
   "player.loopTo": "hasta",
