@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { useWakeLock } from '../lib/wakelock';
 import { useT } from '../i18n';
 import { bus } from '../lib/input/bus';
 import { loadPdf } from '../lib/sources';
@@ -9,6 +10,7 @@ const PREFS = 'doremifaaa.pdf';
 
 export function PdfViewer({ route }: ViewProps) {
   const t = useT();
+  useWakeLock();
   const [source, id] = route.params;
   const [title, setTitle] = useState('');
   const [pages, setPages] = useState(0);
