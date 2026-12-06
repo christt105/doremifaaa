@@ -72,8 +72,8 @@ describe('score timeline', () => {
 
   it('puts metronome clicks on the beats in step with the notes', () => {
     const seg = segment(steps, 0, 4, 'both', 1, { meters, metronome: true });
-    expect(ats(seg.clicks)).toEqual([0, 0.5, 1, 1.5, 2, 3, 4]);
-    expect(accents(seg.clicks)).toEqual([1, 0, 0, 0, 1, 0, 0]);
+    expect(ats(seg.clicks)).toEqual([0, 0.5, 1, 1.5, 2, 3, 4, 5]);
+    expect(accents(seg.clicks)).toEqual([1, 0, 0, 0, 1, 0, 0, 0]);
     expect(seg.cues.map((c) => c.at)).toEqual([0, 1, 2, 4]);
   });
 
@@ -122,6 +122,17 @@ describe('score timeline', () => {
     expect(ats(seg.clicks)[0]).toBe(0);
     expect(seg.clicks[0].accent).toBe(false);
     expect(seg.clicks.filter((c) => c.accent)).toHaveLength(1);
+  });
+
+  it('lasts until the end of the closing measure even when its last note is shorter', () => {
+    const short: Step[] = [
+      { notes: [note(60, 0.25)], measure: 0, time: 0, bpm: 120 },
+      { notes: [], measure: 0, time: 0.25, bpm: 120 }
+    ];
+    const seg = segment(short, 0, 2, 'both', 1, { meters: [meter(0, 4, 4)], metronome: true });
+    expect(seg.end).toBe(2);
+    expect(ats(seg.clicks)).toEqual([0, 0.5, 1, 1.5]);
+    expect(segment(short, 0, 2, 'both', 1).end).toBe(0.5);
   });
 
   it('can drop the notes and keep the timeline and clicks', () => {

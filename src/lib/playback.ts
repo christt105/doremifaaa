@@ -64,6 +64,8 @@ export function segment(steps: Step[], from: number, to: number, hand: Hand, spe
   let clicks: Click[] = [];
   const last = Math.min(to, steps.length) - 1;
   const meters = options.meters;
+  const closing = meters && last >= from ? meters[steps[last].measure] : undefined;
+  if (closing) end = Math.max(end, secondsAt(steps, from, to, speed, closing.start + closing.length));
   if (meters && last >= from && (options.metronome || options.countIn)) {
     const start = steps[from];
     if (options.metronome) {
