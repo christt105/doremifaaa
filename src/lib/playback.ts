@@ -137,9 +137,10 @@ export class ScorePlayback {
     this.frame = requestAnimationFrame(() => this.draw());
   }
 
-  /** Seconds on the audio clock since the first segment of the current play started, across repeats. */
+  /** Seconds since the first segment of the current play started, across repeats, as heard: the audio clock minus the output latency. */
   elapsed(): number {
-    return synth.audioContext().currentTime - this.origin;
+    const ctx = synth.audioContext();
+    return ctx.currentTime - this.origin - (ctx.outputLatency || ctx.baseLatency || 0);
   }
 
   stop(): number {
