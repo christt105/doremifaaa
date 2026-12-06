@@ -1,26 +1,30 @@
 import { useEffect } from 'preact/hooks';
 
-interface Sentinel {
-  release(): Promise<void>;
-}
-
 /** Keeps the screen on until the returned function is called. Never throws; does nothing where the Screen Wake Lock API is unavailable. */
 export function keepScreenOn(): () => void {
   let stopped = false;
-  let sentinel: Sentinel | null = null;
+  let pending = false;
+  let sentinel: WakeLockSentinel | null = null;
 
   const acquire = () => {
-    if (stopped || sentinel || typeof navigator === 'undefined' || !navigator.wakeLock) return;
+    if (stopped || pending || sentinel || typeof navigator === 'undefined' || !navigator.wakeLock) return;
     try {
+      pending = true;
       void navigator.wakeLock
         .request('screen')
         .then((s) => {
-          if (stopped) void s.release().catch(() => {});
-          else sentinel = s;
+          pending = false;
+          if (stopped) return void s.release().catch(() => {});
+          sentinel = s;
+          s.addEventListener?.('release', () => {
+            if (sentinel === s) sentinel = null;
+          });
         })
-        .catch(() => {});
+        .catch(() => {
+          pending = false;
+        });
     } catch {
-      return;
+      pending = false;
     }
   };
 

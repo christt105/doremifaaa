@@ -10,6 +10,7 @@ let listeners: Listener[];
 let visibility: string;
 let request: ReturnType<typeof vi.fn>;
 let releases: ReturnType<typeof vi.fn>[];
+let onRelease: Listener[];
 
 function setVisible(v: 'visible' | 'hidden') {
   visibility = v;
@@ -22,10 +23,11 @@ beforeEach(() => {
   listeners = [];
   visibility = 'visible';
   releases = [];
+  onRelease = [];
   request = vi.fn(async () => {
     const release = vi.fn(async () => {});
     releases.push(release);
-    return { release };
+    return { release, addEventListener: (_: string, l: Listener) => onRelease.push(l) };
   });
   vi.stubGlobal('document', {
     get visibilityState() {
@@ -54,6 +56,23 @@ describe('keepScreenOn', () => {
     await flush();
     setVisible('hidden');
     expect(request).toHaveBeenCalledTimes(1);
+    setVisible('visible');
+    await flush();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not request twice while a request is pending', async () => {
+    keepScreenOn();
+    setVisible('hidden');
+    setVisible('visible');
+    await flush();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-requests after the system releases the lock', async () => {
+    keepScreenOn();
+    await flush();
+    onRelease.forEach((l) => l());
     setVisible('visible');
     await flush();
     expect(request).toHaveBeenCalledTimes(2);
