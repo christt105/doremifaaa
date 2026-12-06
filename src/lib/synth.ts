@@ -98,6 +98,17 @@ export function silence(): void {
   pendingClicks.clear();
 }
 
+/** Drops scheduled notes that have not started yet and lets the ones already sounding ring on. */
+export function dropPending(): void {
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  for (const v of scheduled) {
+    if (v.at <= now) continue;
+    v.gain.disconnect();
+    scheduled.delete(v);
+  }
+}
+
 export function noteOff(midi: number, release = 0.25): void {
   const voice = voices.get(midi);
   if (!voice || !ctx) return;
