@@ -25,11 +25,11 @@ const meters = [
 const WINDOW = judgeWindow(120, 1);
 const LEAD = 2;
 
-function judge(hand: 'both' | 'right' | 'left' = 'both', loop = false, from = 0, to = steps.length): TempoJudge {
+function judge(hand: 'both' | 'right' | 'left' = 'both', loop = false, from = 0, to = steps.length, speed = 1): TempoJudge {
   const options = { meters, notes: false };
-  const first = segment(steps, from, to, hand, 1, { ...options, countIn: true });
-  const again = loop ? segment(steps, from, to, hand, 1, options) : null;
-  return new TempoJudge(steps, first, hand, 1, again);
+  const first = segment(steps, from, to, hand, speed, { ...options, countIn: true });
+  const again = loop ? segment(steps, from, to, hand, speed, options) : null;
+  return new TempoJudge(steps, first, hand, speed, again);
 }
 
 const at = (step: number) => LEAD + step * 0.5;
@@ -131,6 +131,14 @@ describe('tempo judge', () => {
     expect(j.hits).toBe(6);
     expect(j.misses).toBe(2);
     expect(j.errors.get(0)).toBe(2);
+  });
+
+  it('accepts the first note of the next loop pass played early at a slow speed', () => {
+    const j = judge('right', true, 0, 4, 0.5);
+    const firstPassEnd = (LEAD + 2) * 2;
+    expect(judgeWindow(120, 0.5)).toBeGreaterThan(0.2);
+    expect(j.noteOn(60, firstPassEnd - 0.2)).toEqual({ kind: 'hit', step: 0, complete: true });
+    expect(j.wrongs).toBe(0);
   });
 
   it('does not count stray notes after a finished single pass', () => {
