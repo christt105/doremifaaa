@@ -53,7 +53,9 @@ const TYPES = {
   '.musicxml': 'application/vnd.recordare.musicxml+xml',
   '.xml': 'application/xml',
   '.mxl': 'application/vnd.recordare.musicxml',
-  '.pdf': 'application/pdf'
+  '.pdf': 'application/pdf',
+  '.mp3': 'audio/mpeg',
+  '.txt': 'text/plain; charset=utf-8'
 };
 
 function json(res, status, body) {
