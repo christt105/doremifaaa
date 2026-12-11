@@ -64,7 +64,7 @@ export class TempoJudge {
 
   private extend(time: number): void {
     if (!this.again || this.again.end <= 0) return;
-    while (this.passEnd - MIN_WINDOW <= time) {
+    while (this.passEnd - this.again.end <= time) {
       this.append(this.again, this.passEnd);
       this.passEnd += this.again.end;
     }

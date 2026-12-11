@@ -404,6 +404,7 @@ export function Player({ route }: ViewProps) {
     const { from, to } = f.bounds();
     const start = Math.max(from, Math.min(f.index, to - 1));
     const hand = f.hand;
+    synth.silence();
     playback.current ??= makePlayback();
     const options = { meters: meters.current, metronome };
     playback.current.play(segment(f.steps, start, to, hand, speed, { ...options, countIn }), f.loop ? () => segment(f.steps, from, to, hand, speed, options) : null);

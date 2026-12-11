@@ -1,7 +1,7 @@
 import type { Click } from './click';
 import type { Hand, Step } from './follower';
 import type { MeasureMeter } from './meter';
-import { countIn, scoreBeats } from './metronome';
+import { countInBeats, scoreBeats } from './metronome';
 import * as synth from './synth';
 
 export interface Cue {
@@ -77,11 +77,12 @@ export function segment(steps: Step[], from: number, to: number, hand: Hand, spe
     }
     const meter = meters[start.measure];
     if (options.countIn && meter) {
-      const secondsPerBeat = meter.unit * secondsPerWhole(start.bpm, speed);
-      const lead = meter.beats * secondsPerBeat;
+      const perWhole = secondsPerWhole(start.bpm, speed);
+      const beats = countInBeats(meter, start.time);
+      const lead = beats.length > 0 ? -beats[0].at * perWhole : 0;
       for (const cue of cues) cue.at += lead;
       for (const click of clicks) click.at += lead;
-      clicks = [...countIn(meter.beats, secondsPerBeat), ...clicks];
+      clicks = [...beats.map((beat) => ({ at: lead + beat.at * perWhole, accent: beat.accent })), ...clicks];
       end += lead;
     }
   }
