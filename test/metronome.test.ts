@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Step } from '../src/lib/follower';
 import type { MeasureMeter } from '../src/lib/meter';
-import { beatClicks, countIn, measureBeats, scoreBeats } from '../src/lib/metronome';
+import { beatClicks, countIn, countInBeats, measureBeats, scoreBeats } from '../src/lib/metronome';
 import { secondsAt, segment } from '../src/lib/playback';
 
 const meter = (start: number, beats: number, denominator: number, length = beats / denominator): MeasureMeter => ({ start, length, beats, unit: 1 / denominator });
@@ -103,6 +103,31 @@ describe('score timeline', () => {
     const counted = segment(ws, 0, 1, 'both', 0.5, { meters: waltz, countIn: true });
     expect(ats(counted.clicks)).toEqual([0, 2, 4]);
     expect(counted.cues[0].at).toBe(6);
+  });
+
+  it('counts a full measure and then the beats before a pickup', () => {
+    const pickup = [meter(0, 4, 4, 0.25), meter(0.25, 4, 4)];
+    const ps: Step[] = [
+      { notes: [note(60)], measure: 0, time: 0, bpm: 120 },
+      { notes: [note(62)], measure: 1, time: 0.25, bpm: 120 }
+    ];
+    expect(ats(countInBeats(pickup[0], 0))).toEqual([-1.75, -1.5, -1.25, -1, -0.75, -0.5, -0.25]);
+    const seg = segment(ps, 0, 2, 'both', 1, { meters: pickup, countIn: true, metronome: true });
+    expect(ats(seg.clicks)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5]);
+    expect(accents(seg.clicks)).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+    expect(seg.cues[0].at).toBe(3.5);
+  });
+
+  it('keeps the beat when counting in from the middle of a measure', () => {
+    const offbeat: Step[] = [
+      { notes: [note(60, 0.125)], measure: 0, time: 0, bpm: 120 },
+      { notes: [note(62, 0.125)], measure: 0, time: 0.125, bpm: 120 },
+      { notes: [note(64)], measure: 0, time: 0.25, bpm: 120 }
+    ];
+    const seg = segment(offbeat, 1, 3, 'both', 1, { meters: [meter(0, 4, 4)], countIn: true, metronome: true });
+    expect(ats(seg.clicks)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]);
+    expect(accents(seg.clicks)).toEqual([1, 0, 0, 0, 1, 0, 0, 0]);
+    expect(seg.cues.map((c) => c.at)).toEqual([2.25, 2.5]);
   });
 
   it('keeps metronome clicks after the count-in', () => {
