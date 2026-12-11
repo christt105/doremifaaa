@@ -26,6 +26,8 @@ write(join(vaultDir, 'Piano/Wind.md'), '---\ntype: partitura\ntitulo: Wind\n---\
 write(join(vaultDir, 'Piano/Wind.musicxml'), minuet);
 write(join(root, 'victim', 'keep.txt'), 'keep');
 write(join(root, 'not-a-dir'), 'file');
+write(join(root, 'static', 'piano', 'C4.mp3'), Buffer.from([0xff, 0xfb, 0x90, 0x64]));
+write(join(root, 'static', 'piano', 'CREDITS.txt'), 'credits');
 
 interface Reply {
   status: number;
@@ -226,5 +228,16 @@ describe('without a working store', () => {
     expect(health.storeError).toBeTruthy();
     expect((await call('POST', '/api/pieces?name=a.pdf', { body: pdf })).status).toBe(503);
     expect((await call('GET', '/api/library')).json.pieces).toHaveLength(2);
+  });
+});
+
+describe('static files', () => {
+  it('serves the piano samples and their credits with their media types', async () => {
+    const call = await start({});
+    const sample = await call('GET', '/piano/C4.mp3');
+    expect(sample.status).toBe(200);
+    expect(sample.headers['content-type']).toBe('audio/mpeg');
+    expect(sample.body).toEqual(Buffer.from([0xff, 0xfb, 0x90, 0x64]));
+    expect((await call('GET', '/piano/CREDITS.txt')).headers['content-type']).toBe('text/plain; charset=utf-8');
   });
 });

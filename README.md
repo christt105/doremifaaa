@@ -205,9 +205,14 @@ npm run dev
 | `npm test` | Unit tests (Vitest) |
 | `npm run deploy:pages` | Build and publish `dist/` to the `gh-pages` branch |
 | `node scripts/make-samples.mjs` | Regenerate the bundled sample scores |
+| `node scripts/encode-piano.mjs <flac folder>` | Re-encode the piano samples in `public/piano` from the Salamander FLAC files (needs ffmpeg) |
 
 Stack: [Preact](https://preactjs.com), [VexFlow](https://www.vexflow.com) for generated exercises, [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org) for MusicXML, [pdf.js](https://mozilla.github.io/pdf.js/) for PDFs, TypeScript and Vite. The server is plain Node with no dependencies (the store uses the built-in `node:sqlite`, Node 22.13 or newer). The build assumes it is served from the root; set `BASE_PATH` (for example `BASE_PATH=/doremifaaa/ npm run build`) to host it in a subfolder, and make the host fall back to `index.html` for unknown paths (the bundled server does). Old `#/...` links are redirected to the clean URL on load.
 
+## Credits
+
+The piano sound uses samples from the [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The app bundles 30 notes of one velocity layer (A0 to C8, one every 3 semitones, the rest transposed), trimmed to 6 seconds with a fade-out, downmixed to mono and encoded as MP3 (about 1 MB in total, cached for offline use). Until they have loaded, or if they cannot be fetched, notes play through the built-in synthesizer.
+
 ## License
 
-[MIT](LICENSE). The bundled sample arrangements are CC0.
+[MIT](LICENSE). The bundled sample arrangements are CC0. The piano samples are CC BY 3.0, see [Credits](#credits).
