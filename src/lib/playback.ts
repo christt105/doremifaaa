@@ -22,6 +22,8 @@ export interface SegmentOptions {
   countIn?: boolean;
   /** When false the cues carry no notes, so only the cursor timeline and the clicks remain. */
   notes?: boolean;
+  /** When true only notes assigned to the hand sound, never the notes of a single-staff part. */
+  strict?: boolean;
 }
 
 const WHOLE_NOTE_BEATS = 4;
@@ -51,7 +53,7 @@ export function segment(steps: Step[], from: number, to: number, hand: Hand, spe
     const perWhole = secondsPerWhole(step.bpm, speed);
     const byMidi = new Map<number, number>();
     for (const n of step.notes) {
-      if (hand !== 'both' && n.hand !== 'any' && n.hand !== hand) continue;
+      if (hand !== 'both' && n.hand !== hand && (options.strict || n.hand !== 'any')) continue;
       byMidi.set(n.midi, Math.max(byMidi.get(n.midi) ?? 0, n.length * perWhole));
     }
     const notes = options.notes === false ? [] : [...byMidi].map(([midi, duration]) => ({ midi, duration }));

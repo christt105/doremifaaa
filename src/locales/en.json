@@ -273,6 +273,7 @@
   "player.both": "Both",
   "player.right": "Right",
   "player.left": "Left",
+  "player.accompany": "The app plays the other hand",
   "player.zoom": "Size",
   "player.loop": "Loop measures",
   "player.loopTo": "to",

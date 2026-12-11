@@ -29,6 +29,17 @@ export function expectedNotes(step: Step | undefined, hand: Hand): number[] {
   return [...new Set(midis)];
 }
 
+/** The hand the user does not play, or `null` when they play both. */
+export function otherHand(hand: Hand): 'right' | 'left' | null {
+  if (hand === 'both') return null;
+  return hand === 'right' ? 'left' : 'right';
+}
+
+/** Whether any step has a note assigned strictly to the hand. Single-staff parts only have `any` notes. */
+export function hasHandNotes(steps: Step[], hand: 'right' | 'left'): boolean {
+  return steps.some((s) => s.notes.some((n) => n.hand === hand));
+}
+
 export class Follower {
   index = 0;
   got = new Set<number>();
