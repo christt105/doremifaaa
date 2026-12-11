@@ -959,6 +959,7 @@ th.num {
   padding: 0.5rem;
   min-height: 12rem;
   overflow-x: auto;
+  cursor: pointer;
   transition: box-shadow 0.15s;
 }
 
