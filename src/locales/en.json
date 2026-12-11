@@ -279,6 +279,8 @@
   "player.loopOff": "Stop looping",
   "player.restart": "Back to start",
   "player.hint": "Show the notes to play on the keyboard",
+  "player.countIn": "Count-in measure before playing",
+  "player.metronome": "Metronome while playing",
   "player.measure": "Measure {n} of {total}",
   "player.wrongs.one": "{n} mistake",
   "player.wrongs.other": "{n} mistakes",

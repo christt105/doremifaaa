@@ -94,6 +94,8 @@ export function silence(): void {
     setTimeout(() => v.gain.disconnect(), 80);
   }
   scheduled.clear();
+  for (const c of pendingClicks) if (c.at > now) c.gain.disconnect();
+  pendingClicks.clear();
 }
 
 export function noteOff(midi: number, release = 0.25): void {
@@ -107,6 +109,8 @@ export function noteOff(midi: number, release = 0.25): void {
   voice.oscs.forEach((o) => o.stop(t + release + 0.05));
 }
 
+const pendingClicks = new Set<{ at: number; gain: GainNode }>();
+
 export function click(accent = false, at?: number): void {
   const { ctx, master } = audio();
   const t = at ?? ctx.currentTime;
@@ -118,6 +122,9 @@ export function click(accent = false, at?: number): void {
   osc.connect(gain).connect(master);
   osc.start(t);
   osc.stop(t + 0.07);
+  const entry = { at: t, gain };
+  pendingClicks.add(entry);
+  osc.onended = () => pendingClicks.delete(entry);
 }
 
 export function cue(kind: 'ok' | 'bad'): void {
