@@ -13,14 +13,26 @@ import { load, save } from '../lib/storage';
 import { useStore } from '../lib/store';
 import * as synth from '../lib/synth';
 import { href, type ViewProps } from '../router';
-import { ScorePlayback, segment } from '../lib/playback';
+import { ScorePlayback, segment, type Segment } from '../lib/playback';
 import type { MeasureMeter } from '../lib/meter';
 import { measureAtPoint, measureBoxes, toOsmdUnits } from '../lib/measurehit';
 import { TapDetector } from '../lib/tap';
+import { TempoRun } from '../lib/temporun';
 import { issueMeasures } from '../components/QualityBadge';
 import { findServerPiece, type ServerPiece } from '../lib/library';
 
 const PREFS = 'doremifaaa.player';
+const OK_COLOR = '#1f8a4c';
+const MISS_COLOR = '#c2372f';
+
+type Mode = 'wait' | 'tempo';
+
+interface RunResult {
+  hits: number;
+  misses: number;
+  wrongs: number;
+  worst: { measure: number; errors: number }[];
+}
 
 interface Prefs {
   hand: Hand;
@@ -30,6 +42,7 @@ interface Prefs {
   speed: number;
   countIn: boolean;
   metronome: boolean;
+  mode: Mode;
 }
 
 interface PlayOptions {
@@ -48,7 +61,17 @@ export function Player({ route }: ViewProps) {
   useWakeLock();
   const { feedbackSounds } = useStore(settings);
   const [source, id] = route.params;
-  const [prefs, setPrefs] = useState<Prefs>({ hand: 'both', zoom: 1, hint: false, keys: true, speed: 1, countIn: false, metronome: false, ...load<Partial<Prefs>>(PREFS, {}) });
+  const [prefs, setPrefs] = useState<Prefs>({
+    hand: 'both',
+    zoom: 1,
+    hint: false,
+    keys: true,
+    speed: 1,
+    countIn: false,
+    metronome: false,
+    mode: 'wait',
+    ...load<Partial<Prefs>>(PREFS, {})
+  });
   const [title, setTitle] = useState('');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -64,6 +87,8 @@ export function Player({ route }: ViewProps) {
   const [playing, setPlaying] = useState(false);
   const [heard, setHeard] = useState<number[]>([]);
   const [playIndex, setPlayIndex] = useState(-1);
+  const [result, setResult] = useState<RunResult | null>(null);
+  const [tempoMarks, setTempoMarks] = useState<Map<number, KeyMark>>(new Map());
 
   useEffect(() => {
     setServer(null);
@@ -82,6 +107,7 @@ export function Player({ route }: ViewProps) {
   const totalMeasures = useRef(1);
   const meters = useRef<MeasureMeter[]>([]);
   const playback = useRef<ScorePlayback | null>(null);
+  const run = useRef<TempoRun | null>(null);
   const rerender = () => setTick((n) => n + 1);
 
   const updatePrefs = (patch: Partial<Prefs>) => {
@@ -156,11 +182,27 @@ export function Player({ route }: ViewProps) {
       bus.onNote((e) => {
         const f = follower.current;
         const o = osmd.current;
-        if (e.type !== 'on' || !f || !o || playback.current?.playing) return;
+        if (e.type !== 'on' || !f || !o) return;
+        const r = run.current;
+        if (r && playback.current?.playing) {
+          const ev = r.judge.noteOn(e.midi, playback.current.elapsed());
+          if (ev.kind === 'ignored') return;
+          if (ev.kind === 'hit') {
+            if (ev.complete && cursorAt.current === ev.step) colorUnderCursor(o.cursor, OK_COLOR);
+            setFlash('ok');
+          } else {
+            setFlash('bad');
+            if (feedbackSounds) synth.cue('bad');
+          }
+          setTempoMarks(new Map([[e.midi, ev.kind === 'hit' ? 'ok' : 'bad']]));
+          rerender();
+          return;
+        }
+        if (playback.current?.playing) return;
         if (startedAt.current === 0) startedAt.current = performance.now();
         const ev = f.noteOn(e.midi);
         if (ev.kind === 'advance' || ev.kind === 'loop' || ev.kind === 'done') {
-          colorUnderCursor(o.cursor, '#1f8a4c');
+          colorUnderCursor(o.cursor, OK_COLOR);
           setLastWrong(null);
           setFlash('ok');
           if (ev.kind === 'done') {
@@ -245,10 +287,18 @@ export function Player({ route }: ViewProps) {
     return () => clearTimeout(timer);
   }, [flash]);
 
+  useEffect(() => {
+    if (tempoMarks.size === 0) return;
+    const timer = setTimeout(() => setTempoMarks(new Map()), 250);
+    return () => clearTimeout(timer);
+  }, [tempoMarks]);
+
   const f = follower.current;
 
   const stopPlayback = () => {
     const index = playback.current?.stop() ?? -1;
+    run.current = null;
+    setResult(null);
     setPlaying(false);
     setHeard([]);
     setPlayIndex(-1);
@@ -256,8 +306,79 @@ export function Player({ route }: ViewProps) {
   };
 
   const pausePlayback = () => {
+    if (run.current) {
+      stopPlayback();
+      syncCursor(follower.current?.index ?? 0);
+      rerender();
+      return;
+    }
     const index = stopPlayback();
     if (f && index >= 0) syncCursor(f.seek(index));
+    rerender();
+  };
+
+  const tempoStep = (index: number) => {
+    const r = run.current;
+    const pb = playback.current;
+    if (!r || !pb) return;
+    const elapsed = pb.elapsed();
+    r.judge.advance(elapsed);
+    paintVerdict(r, r.lastStep, elapsed);
+    r.lastStep = index;
+  };
+
+  const paintVerdict = (r: TempoRun, step: number, elapsed: number) => {
+    const o = osmd.current;
+    if (!o || step < 0 || cursorAt.current !== step) return;
+    const verdict = r.judge.verdict(step, elapsed);
+    if (verdict) colorUnderCursor(o.cursor, verdict === 'ok' ? OK_COLOR : MISS_COLOR);
+  };
+
+  const finishRun = (completed: boolean) => {
+    const r = run.current;
+    const pb = playback.current;
+    if (!r || !pb) return;
+    const elapsed = pb.elapsed();
+    r.judge.advance(completed ? Infinity : elapsed);
+    paintVerdict(r, r.lastStep, completed ? Infinity : elapsed);
+    stopPlayback();
+    syncCursor(follower.current?.index ?? 0);
+    const { hits, misses, wrongs } = r.judge;
+    if (r.judge.judged + wrongs > 0) {
+      setResult({ hits, misses, wrongs, worst: r.judge.worstMeasures() });
+      logSession({ mode: 'score-tempo', at: Date.now(), total: r.judge.judged, correct: hits, avgMs: 0 });
+    }
+    rerender();
+  };
+
+  const makePlayback = () =>
+    new ScorePlayback({
+      step: (index, notes) => {
+        tempoStep(index);
+        syncCursor(index);
+        setPlayIndex(index);
+        setHeard(notes);
+      },
+      finished: () => {
+        if (run.current) return finishRun(true);
+        setPlaying(false);
+        setHeard([]);
+        syncCursor(follower.current?.index ?? 0);
+      }
+    });
+
+  const startRun = () => {
+    if (!f) return;
+    if (f.done) restart();
+    stopPlayback();
+    const { from, to } = f.bounds();
+    const start = f.loop ? from : Math.max(from, Math.min(f.index, to - 1));
+    const r = new TempoRun({ steps: f.steps, from: start, to, hand: f.hand, speed: prefs.speed, meters: meters.current, metronome: prefs.metronome, loop: !!f.loop });
+    playback.current ??= makePlayback();
+    run.current = r;
+    playback.current.play(r.first, r.again ? () => r.again as Segment : null);
+    setPlaying(playback.current.playing);
+    if (!playback.current.playing) run.current = null;
     rerender();
   };
 
@@ -267,28 +388,31 @@ export function Player({ route }: ViewProps) {
     const { from, to } = f.bounds();
     const start = Math.max(from, Math.min(f.index, to - 1));
     const hand = f.hand;
-    playback.current ??= new ScorePlayback({
-      step: (index, notes) => {
-        syncCursor(index);
-        setPlayIndex(index);
-        setHeard(notes);
-      },
-      finished: () => {
-        setPlaying(false);
-        setHeard([]);
-        syncCursor(follower.current?.index ?? 0);
-      }
-    });
+    playback.current ??= makePlayback();
     const options = { meters: meters.current, metronome };
     playback.current.play(segment(f.steps, start, to, hand, speed, { ...options, countIn }), f.loop ? () => segment(f.steps, from, to, hand, speed, options) : null);
     setPlaying(playback.current.playing);
   };
 
-  const togglePlayback = () => (playing ? pausePlayback() : startPlayback());
+  const tempo = prefs.mode === 'tempo';
+
+  const togglePlayback = () => {
+    if (tempo) return playing ? finishRun(false) : startRun();
+    return playing ? pausePlayback() : startPlayback();
+  };
+
+  const changeMode = (mode: Mode) => {
+    if (mode === prefs.mode) return;
+    stopPlayback();
+    if (f) syncCursor(f.index);
+    updatePrefs({ mode });
+    rerender();
+  };
 
   const changeSpeed = (speed: number) => {
     updatePrefs({ speed });
     if (!playing) return;
+    if (run.current) return pausePlayback();
     pausePlayback();
     startPlayback({ speed, countIn: false });
   };
@@ -296,6 +420,7 @@ export function Player({ route }: ViewProps) {
   const changeMetronome = (metronome: boolean) => {
     updatePrefs({ metronome });
     if (!playing) return;
+    if (run.current) return pausePlayback();
     pausePlayback();
     startPlayback({ metronome, countIn: false });
   };
@@ -323,11 +448,11 @@ export function Player({ route }: ViewProps) {
 
   tapMeasure.current = (measure: number) => {
     if (!f) return;
-    const wasPlaying = playing;
+    const wasPlaying = playing && !run.current;
     const hadLoop = f.loop;
     const index = f.seekMeasure(measure);
     if (index < 0) return;
-    if (wasPlaying) stopPlayback();
+    if (playing) stopPlayback();
     if (hadLoop && !f.loop) setLoop(null);
     redrawFrom(index);
     setLastWrong(null);
@@ -343,10 +468,17 @@ export function Player({ route }: ViewProps) {
     syncCursor(index);
   };
 
+  const shownResult = tempo ? result : null;
+  const errorCount = run.current ? run.current.judge.wrongs + run.current.judge.misses : shownResult ? shownResult.wrongs + shownResult.misses : tempo ? 0 : (f?.wrongTotal ?? 0);
   const shownMeasure = (playing ? f?.steps[playIndex]?.measure : undefined) ?? f?.measure ?? 0;
 
   const marks = new Map<number, KeyMark>();
-  if (playing) heard.forEach((m) => marks.set(m, 'play'));
+  const running = run.current !== null;
+  const hinted = running && prefs.hint && f ? expectedNotes(f.steps[playIndex], f.hand) : [];
+  if (running) {
+    hinted.forEach((m) => marks.set(m, 'hint'));
+    tempoMarks.forEach((kind, m) => marks.set(m, kind));
+  } else if (playing) heard.forEach((m) => marks.set(m, 'play'));
   else if (f) {
     if (prefs.hint) f.expected.forEach((m) => marks.set(m, 'hint'));
     f.got.forEach((m) => marks.set(m, 'ok'));
@@ -367,10 +499,11 @@ export function Player({ route }: ViewProps) {
       </button>
     </div>
   );
+  const playKey = tempo ? (playing ? 'player.runStop' : 'player.runStart') : playing ? 'player.pause' : 'player.play';
   const playButton = (label: boolean) => (
-    <button class="primary" onClick={togglePlayback} aria-label={t(playing ? 'player.pause' : 'player.play')} title={t(playing ? 'player.pause' : 'player.play')}>
-      {playing ? '⏸' : '▶'}
-      {label && ` ${t(playing ? 'player.pause' : 'player.play')}`}
+    <button class="primary" onClick={togglePlayback} aria-label={t(playKey)} title={t(playKey)}>
+      {playing ? (tempo ? '⏹' : '⏸') : '▶'}
+      {label && ` ${t(playKey)}`}
     </button>
   );
   const keysToggle = (label: boolean) => (
@@ -417,7 +550,7 @@ export function Player({ route }: ViewProps) {
         {f && status === 'ready' && (
           <div class="row wrap">
             <span class="badge">{t('player.measure', { n: shownMeasure + 1, total: totalMeasures.current })}</span>
-            <span class="badge">{t('player.wrongs', { n: f.wrongTotal })}</span>
+            <span class="badge">{t('player.wrongs', { n: errorCount })}</span>
             <button class="ghost small" onClick={() => setFocus(true)}>
               ⛶ {t('player.focus')}
             </button>
@@ -457,6 +590,15 @@ export function Player({ route }: ViewProps) {
             { value: 'both', label: t('player.both') },
             { value: 'right', label: t('player.right') },
             { value: 'left', label: t('player.left') }
+          ]}
+        />
+        <Segmented<Mode>
+          label={t('player.mode')}
+          value={prefs.mode}
+          onChange={changeMode}
+          options={[
+            { value: 'wait', label: t('player.modeWait') },
+            { value: 'tempo', label: t('player.modeTempo') }
           ]}
         />
         {playButton(true)}
@@ -512,7 +654,26 @@ export function Player({ route }: ViewProps) {
           {error !== 'not-found' && <p class="small muted">{error}</p>}
         </div>
       )}
-      {f?.done && (
+      {shownResult && (
+        <div class="card stack">
+          <div class={`feedback ${shownResult.misses + shownResult.wrongs === 0 ? 'ok' : ''}`}>
+            {t('player.tempoResult', { ok: shownResult.hits, total: shownResult.hits + shownResult.misses })} · {t('player.tempoWrong', { n: shownResult.wrongs })}
+          </div>
+          {shownResult.worst.length > 0 && (
+            <div>
+              <h3>{t('player.worst')}</h3>
+              <div class="row wrap">
+                {shownResult.worst.map((w) => (
+                  <button key={w.measure} onClick={() => applyLoop({ from: w.measure + 1, to: w.measure + 1 })}>
+                    {t('player.practise', { n: w.measure + 1 })} · {w.errors}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {f?.done && !tempo && (
         <div class="card stack">
           <div class="feedback ok">{t('player.done', { n: f.wrongTotal, time: formatTime(finishedIn.current) })}</div>
           {f.worstMeasures().length > 0 && (
@@ -534,7 +695,7 @@ export function Player({ route }: ViewProps) {
       </div>
       {prefs.keys && (
         <div class="player-keys">
-          <PianoKeyboard low={36} high={96} marks={marks} follow={playing ? heard : f?.expected} />
+          <PianoKeyboard low={36} high={96} marks={marks} follow={running ? hinted : playing ? heard : f?.expected} />
         </div>
       )}
     </div>
