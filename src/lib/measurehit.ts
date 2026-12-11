@@ -44,11 +44,10 @@ export function measureAtPoint(boxes: MeasureBox[], x: number, y: number): numbe
   return hit ? hit.measure : null;
 }
 
-/** Maps a pointer position in client pixels to an OSMD unit position inside the rendered svg. */
+/** Maps a pointer position in client pixels to an OSMD unit position inside the rendered svg. The view box already carries the zoom; without one the zoom is applied directly. */
 export function toOsmdUnits(svg: SVGSVGElement, zoom: number, clientX: number, clientY: number): { x: number; y: number } {
   const rect = svg.getBoundingClientRect();
   const view = svg.viewBox?.baseVal;
-  const css = view && view.width > 0 && rect.width > 0 ? view.width / rect.width : 1;
-  const scale = css / (UNIT_PX * zoom);
+  const scale = view && view.width > 0 && rect.width > 0 ? view.width / rect.width / UNIT_PX : 1 / (UNIT_PX * zoom);
   return { x: (clientX - rect.left) * scale, y: (clientY - rect.top) * scale };
 }

@@ -23,6 +23,8 @@ describe('measure hit testing', () => {
     const rect = { left: 100, top: 50, width: 400 };
     const withView = { getBoundingClientRect: () => rect, viewBox: { baseVal: { width: 200 } } } as unknown as SVGSVGElement;
     expect(toOsmdUnits(withView, 1, 300, 150)).toEqual({ x: 10, y: 5 });
+    const zoomedView = { getBoundingClientRect: () => rect, viewBox: { baseVal: { width: 400 / 1.25 } } } as unknown as SVGSVGElement;
+    expect(toOsmdUnits(zoomedView, 1.25, 300, 150)).toEqual({ x: 16, y: 8 });
     const noView = { getBoundingClientRect: () => rect, viewBox: { baseVal: { width: 0 } } } as unknown as SVGSVGElement;
     expect(toOsmdUnits(noView, 2, 300, 150)).toEqual({ x: 10, y: 5 });
   });
