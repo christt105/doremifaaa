@@ -10,6 +10,10 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: docker-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   image:
     runs-on: ubuntu-latest
@@ -21,6 +25,24 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        if: github.event_name == 'pull_request'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          k=0
+          while true; do
+            if out=$(docker buildx imagetools inspect "$image:pr-$PR.$k" 2>&1); then
+              k=$((k + 1))
+            elif grep -qi 'not found' <<<"$out"; then
+              break
+            else
+              echo "$out" >&2
+              exit 1
+            fi
+          done
+          echo "k=$k" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -28,6 +50,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=pr
+            type=raw,value=pr-${{ github.event.pull_request.number }}.${{ steps.build.outputs.k }},enable=${{ github.event_name == 'pull_request' }}
             type=semver,pattern={{version}}
             type=sha
       - uses: docker/build-push-action@v6
