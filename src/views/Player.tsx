@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { useWakeLock } from '../lib/wakelock';
 import { PianoKeyboard, type KeyMark } from '../components/PianoKeyboard';
 import { Segmented } from '../components/Segmented';
 import { useT } from '../i18n';
@@ -33,6 +34,7 @@ function formatTime(ms: number): string {
 
 export function Player({ route }: ViewProps) {
   const t = useT();
+  useWakeLock();
   const { feedbackSounds } = useStore(settings);
   const [source, id] = route.params;
   const [prefs, setPrefs] = useState<Prefs>({ hand: 'both', zoom: 1, hint: false, keys: true, speed: 1, ...load<Partial<Prefs>>(PREFS, {}) });
